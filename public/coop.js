@@ -18,7 +18,7 @@ const HAND = ['equip', 'beer', 'openBeer', 'sip', 'smoke', 'drag', 'swing', 'fir
 
 export function createCoop(g) {
   const { rigs, crew, staff, rules, body, sound, smoke, grab, raid, uprising, shorts, power, slots, scene } = g;
-  let role = null, linked = false, playing = false, code = '', frameAt = 0, stateAt = 0, lastPhase = '', phaseSeen = '', daySeen = 0, shopSeen = '', events = [], peer = null, hold = null, full = false, patched = false;
+  let role = null, linked = false, playing = false, code = '', frameAt = 0, stateAt = 0, lastPhase = '', phaseSeen = '', daySeen = 0, shopSeen = '', events = [], leaving = false, peer = null, hold = null, full = false, patched = false;
   const net = createNet({ onOpen: opened, onData: (m) => { try { receive(m); } catch (e) { console.warn('Спільна гра: незрозуміле повідомлення', e); } }, onLost: lost, onGap: () => { if (guest()) net.send({ t: 'gap' }); }, onTrouble: (t) => { if (role === 'guest' && playing) g.lost(t); else g.trouble(t); } });
   const guest = () => role === 'guest', emit = (...e) => { if (linked && playing && events.length < MAX_EVENTS) events.push(e); };
 
@@ -66,7 +66,7 @@ export function createCoop(g) {
     if (!linked) return; events = []; net.send({ t: 'w', v: 1, s: rules.export() }); makePeer(); uprising.mate = riotMate; full = true; for (const c of caps.values()) c.dirty = true; for (const o of grab.props) o.sent = ''; introduce(); lastPhase = rules.state.phase; g.say('Друг зайшов у гру'); g.status();
   }
   function lost() {
-    linked = false; events = []; const was = playing; if (host()) { release(); uprising.mate = null; peer?.show(false); for (const s of slots) if (s.taken) s.taken = s.broken = false; if (was) g.say('Друг вийшов. Кімната відкрита, він може зайти знову за тим самим кодом.'); g.status(); } else g.lost('Зв’язок із другом обірвався.');
+    linked = false; events = []; const was = playing; if (host()) { release(); uprising.mate = null; peer?.show(false); for (const s of slots) if (s.taken) s.taken = s.broken = false; if (was) g.say('Друг вийшов. Кімната відкрита, він може зайти знову за тим самим кодом.'); g.status(); } else if (was && !leaving && code) { g.say('Зв’язок обірвався, повертаюся до друга…'); net.join(code); } else g.lost('Друг закрив гру.');
   }
   function release() { if (hold) { const m = hold.m; hold = null; if (m.rig.isDown) m.rig.letGo(new THREE.Vector3()); } for (const o of grab.props) if (o.taken) { o.taken = false; o.goal = null; o.sleep = false; } }
 
@@ -117,7 +117,7 @@ export function createCoop(g) {
 
   // ---------- повідомлення ----------
   function receive(m) {
-    if (m.t === 'full') { net.close(); return g.trouble('У кімнаті вже двоє.'); } if (m.t === 'bye') return net.drop(); if (m.t === 'wait') return g.waiting(); if (m.t === 'hi') { if (m.v !== 1) g.say('У друга інша версія гри: онови сторінку обом.'); return; }
+    if (m.t === 'full') { net.close(); return g.trouble('У кімнаті вже двоє.'); } if (m.t === 'bye') { leaving = true; net.drop(); leaving = false; return; } if (m.t === 'wait') return g.waiting(); if (m.t === 'hi') { if (m.v !== 1) g.say('У друга інша версія гри: онови сторінку обом.'); return; }
     if (m.t === 'gap') { full = true; for (const o of grab.props) o.sent = ''; return; }
     if (guest()) {
       if (m.t === 'w') { if (m.v !== 1) return g.trouble('У друга інша версія гри. Оновіть сторінку обидва.'); const s = clean(m.s); rules.load({ ...s, staff: [], secretary: { ...s.secretary, broken: false } }); staff.sync(true); staff.mirror([]); becomeGuest(); phaseSeen = ''; shopSeen = ''; events = []; want.clear(); playing = true; takeState(m.s); makePeer(); g.joined(); introduce(); return; }

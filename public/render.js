@@ -9,14 +9,19 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 
 // Сходинки якості: спершу падає роздільність, потім AO, останнім відбиття.
+// Лампа, яка не дістає до пікселя, вимкнена чи затулена, світла не додає: рахувати її матеріал зайве. Картинка та сама, а це була більша частина кадру.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight,', 'if ( directLight.color != vec3( 0.0 ) ) RE_Direct( directLight,');
 const STEPS = [
   { name: 'high', ratio: 1.5, ao: true, mirror: true },
   { name: 'medium', ratio: 1.25, ao: true, mirror: true },
-  { name: 'low', ratio: 1, ao: true, mirror: true },
-  { name: 'low', ratio: 1, ao: false, mirror: true },
-  { name: 'low', ratio: 1, ao: false, mirror: false },
+  { name: 'low', ratio: 1, ao: true, mirror: true, lazy: true },
+  { name: 'low', ratio: 1, ao: false, mirror: true, lazy: true, samples: 2 },
+  { name: 'low', ratio: 1, ao: false, mirror: false, lazy: true, samples: 2 },
+  { name: 'low', ratio: .75, ao: false, mirror: false, lazy: true, samples: 2 },
+  { name: 'low', ratio: .55, ao: false, mirror: false, lazy: true, samples: 2 }, // для найслабших відеокарт
 ];
-const LOCKED = { high: 0, medium: 1, low: STEPS.length - 1 };
+// lazy: тіні малюються через кадр, самі тіні ті самі. samples: згладжування країв (звично 4).
+const LOCKED = { high: 0, medium: 1, low: STEPS.length - 3 };
 
 const FLOOR_W = 26, FLOOR_D = 17, FLOOR_Y = .006;
 // Окрема близька дальня площина: у глибини вистачає точності, а місто за вікном AO не бачить.
@@ -228,7 +233,9 @@ export function createView(scene, camera) {
   function setDrunk(k, time) { tipsy.enabled = k > .01; tipsy.uniforms.uK.value = k; tipsy.uniforms.uTime.value = time % 1000; }
 
   const forced = LOCKED[new URLSearchParams(location.search).get('quality')];
-  let step = forced ?? 0, width = 0, height = 0;
+  // Знайдену якість пам'ятаємо, щоб наступна гра не починалася з лагів. Скидається за добу або з ?quality.
+  const KEY = 'office-boss-quality', saved = () => { try { const [n, at] = JSON.parse(localStorage.getItem(KEY)) ?? []; return Date.now() - at < 864e5 && STEPS[n] ? n : 0; } catch { return 0; } };
+  let step = forced ?? saved(), width = 0, height = 0, shade = false;
 
   function resize() {
     width = Math.max(1, innerWidth); height = Math.max(1, innerHeight);
@@ -240,7 +247,7 @@ export function createView(scene, camera) {
     const s = STEPS[step], ratio = Math.min(devicePixelRatio, s.ratio);
     renderer.setPixelRatio(ratio); renderer.setSize(width, height);
     const w = Math.max(1, Math.floor(width * ratio)), h = Math.max(1, Math.floor(height * ratio));
-    composer.setSize(w, h);
+    composer.renderTarget1.samples = composer.renderTarget2.samples = s.samples ?? 4; composer.setSize(w, h); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); shade = true;
     const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
     aoQuad.visible = s.ao; mirror.visible = s.mirror;
     // Вимкнений ефект не тримає пам'ять відеокарти.
@@ -271,7 +278,7 @@ export function createView(scene, camera) {
     renderer.setRenderTarget(normalTarget); renderer.render(scene, prepassCamera);
     scene.background = background; scene.overrideMaterial = overrideMaterial;
     for (const o of hidden) o.visible = true;
-    renderer.shadowMap.needsUpdate = true;
+    renderer.shadowMap.needsUpdate = shade;
     renderer.setRenderTarget(aoRaw); aoPass.render(renderer);
     renderer.setRenderTarget(aoSmooth); blurPass.render(renderer);
     renderer.setRenderTarget(null);
@@ -286,7 +293,7 @@ export function createView(scene, camera) {
     if (!camera.parent) camera.updateMatrixWorld();
     const auto = scene.matrixWorldAutoUpdate;
     scene.matrixWorldAutoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
+    shade = !shade || !STEPS[step].lazy; renderer.shadowMap.needsUpdate = shade;
     if (aoQuad.visible) renderAO();
     if (mirror.visible) {
       // Камера-посередник бачить лише шар 0, тож скло й підписи у відбиття не потрапляють.
@@ -335,16 +342,16 @@ export function createView(scene, camera) {
 
   // --- Авторегулювання ---
   // Міряємо власним rAF: головний цикл у спокої навмисно пропускає кадри, і dt брехав би.
-  let last = 0, frames = 0, elapsed = 0, drawnAt = 0, settle = 90, slow = 0, fast = 0, raised = false, startFps = 0, frozen = false;
-  function changeStep(next) { step = next; applyStep(); settle = 45; slow = fast = 0; }
+  let last = 0, frames = 0, elapsed = 0, drawnAt = 0, settle = 1500, slow = 0, fast = 0, raised = false, startFps = 0, frozen = false;
+  function changeStep(next) { step = next; applyStep(); try { localStorage.setItem(KEY, JSON.stringify([step, Date.now()])); } catch { /* сховище закрите */ } settle = 700; slow = fast = 0; }
   function judge(fps, busy) {
     if (fps < 40) {
       fast = 0;
-      if (++slow < (fps < 28 ? 2 : 3)) return;
+      if (++slow < (fps < 20 ? 1 : fps < 28 ? 2 : 3)) return;
       if (step === 0 && !startFps) startFps = fps;
-      if (step < STEPS.length - 1) changeStep(Math.min(STEPS.length - 1, step + (fps < 28 ? 2 : 1))); // дуже повільно: одразу через сходинку
+      if (step < STEPS.length - 1) changeStep(Math.min(STEPS.length - 1, step + (fps < 20 ? 4 : fps < 28 ? 2 : 1))); // що повільніше, то більший крок
       // Найлегший рівень не пришвидшив: межа не у відеокарті (режим економії, 30 Гц), тож краса безкоштовна.
-      else { frozen = true; if (startFps && fps < startFps * 1.1) changeStep(0); }
+      else { frozen = true; if (fps > 27 && startFps && fps < startFps * 1.1) changeStep(0); }
     } else {
       slow = 0;
       // Угору лише раз і після 20 с запасу; якщо не потягне, повернеться вниз назавжди.
@@ -356,8 +363,8 @@ export function createView(scene, camera) {
     if (frozen) return;
     requestAnimationFrame(measure);
     const delta = now - last; last = now;
-    if (delta > 200 || delta <= 0) { frames = elapsed = 0; drawnAt = rendered; return; }
-    if (settle > 0) { settle--; drawnAt = rendered; return; }
+    if (delta > 1000 || delta <= 0) { frames = elapsed = 0; drawnAt = rendered; return; }
+    if (settle > 0) { settle -= Math.min(delta, 200); drawnAt = rendered; return; }
     frames++; elapsed += delta;
     if (elapsed < 1000) return;
     const drawn = rendered - drawnAt;
