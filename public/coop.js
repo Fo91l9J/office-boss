@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { createNet } from './net.js';
 
-const FRAME = 1 / 15, STATE = .5, MAX_EVENTS = 300, JAM = 160_000;
+const FRAME = 1 / 15, RELAY_FRAME = 1 / 10, STATE = .5, MAX_EVENTS = 300, JAM = 160_000;
 const q = (v) => Math.round((Number.isFinite(v) ? v : 0) * 1000), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const vec = (v) => (v ? [q(v.x), q(v.y ?? 1.2), q(v.z)] : 0), isVec = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
 const read = (a, out = new THREE.Vector3()) => (isVec(a) ? out.set(a[0], a[1], a[2]).multiplyScalar(.001) : null);
@@ -19,7 +19,7 @@ const HAND = ['equip', 'beer', 'openBeer', 'sip', 'smoke', 'drag', 'swing', 'fir
 export function createCoop(g) {
   const { rigs, crew, staff, rules, body, sound, smoke, grab, raid, uprising, shorts, power, slots, scene } = g;
   let role = null, linked = false, playing = false, code = '', frameAt = 0, stateAt = 0, lastPhase = '', phaseSeen = '', daySeen = 0, shopSeen = '', events = [], peer = null, hold = null, full = false, patched = false;
-  const net = createNet({ onOpen: opened, onData: (m) => { try { receive(m); } catch (e) { console.warn('Спільна гра: незрозуміле повідомлення', e); } }, onLost: lost, onTrouble: (t) => { if (role === 'guest' && playing) g.lost(t); else g.trouble(t); } });
+  const net = createNet({ onOpen: opened, onData: (m) => { try { receive(m); } catch (e) { console.warn('Спільна гра: незрозуміле повідомлення', e); } }, onLost: lost, onGap: () => { if (guest()) net.send({ t: 'gap' }); }, onTrouble: (t) => { if (role === 'guest' && playing) g.lost(t); else g.trouble(t); } });
   const guest = () => role === 'guest', emit = (...e) => { if (linked && playing && events.length < MAX_EVENTS) events.push(e); };
 
   // ---------- що показує кожен робот ----------
@@ -118,6 +118,7 @@ export function createCoop(g) {
   // ---------- повідомлення ----------
   function receive(m) {
     if (m.t === 'full') { net.close(); return g.trouble('У кімнаті вже двоє.'); } if (m.t === 'bye') return net.drop(); if (m.t === 'wait') return g.waiting(); if (m.t === 'hi') { if (m.v !== 1) g.say('У друга інша версія гри: онови сторінку обом.'); return; }
+    if (m.t === 'gap') { full = true; for (const o of grab.props) o.sent = ''; return; }
     if (guest()) {
       if (m.t === 'w') { if (m.v !== 1) return g.trouble('У друга інша версія гри. Оновіть сторінку обидва.'); const s = clean(m.s); rules.load({ ...s, staff: [], secretary: { ...s.secretary, broken: false } }); staff.sync(true); staff.mirror([]); becomeGuest(); phaseSeen = ''; shopSeen = ''; events = []; want.clear(); playing = true; takeState(m.s); makePeer(); g.joined(); introduce(); return; }
       if (!playing) return; if (m.t === 's') return takeState(m.s); if (m.t === 'f') { apply(m); pose(m.p); }
@@ -158,7 +159,7 @@ export function createCoop(g) {
     update(dt, time) {
       if (!peer || !linked || !playing) return; peer.update(dt, time); if (host() && hold) { hold.at.lerp(hold.to, 1 - Math.exp(-14 * dt)); if (!crew.members.includes(hold.m)) hold = null; else hold.m.rig.grab(hold.at); }
       frameAt -= dt; stateAt -= dt; if (host() && (stateAt <= 0 || rules.state.phase !== lastPhase) && net.jam < JAM) { stateAt = STATE; lastPhase = rules.state.phase; net.send({ t: 's', s: rules.export() }); }
-      if (frameAt > 0 || net.jam > JAM) return; frameAt = FRAME; if (host()) return void net.send(frame()); const o = grab.prop; net.send({ t: 'g', p: self(), e: events.splice(0), h: hold, o: o ? [grab.props.indexOf(o), ...vec(o.pos), ...['x', 'y', 'z', 'w'].map((k) => q(o.mesh.quaternion[k]))] : 0, u: pulls.length ? [0, 1, 2].map((i) => pulls[i] ?? 0) : 0 }); pulls.length = 0;
+      if (frameAt > 0 || net.jam > JAM) return; frameAt = net.relayed ? RELAY_FRAME : FRAME; if (host()) return void net.send(frame()); const o = grab.prop; net.send({ t: 'g', p: self(), e: events.splice(0), h: hold, o: o ? [grab.props.indexOf(o), ...vec(o.pos), ...['x', 'y', 'z', 'w'].map((k) => q(o.mesh.quaternion[k]))] : 0, u: pulls.length ? [0, 1, 2].map((i) => pulls[i] ?? 0) : 0 }); pulls.length = 0;
     },
     get net() { return net; },
   };
