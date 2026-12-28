@@ -1,5 +1,7 @@
 // З'єднання двох гравців: PeerJS знайомить браузери за кодом кімнати, далі дані йдуть між ними через WebRTC.
 const PREFIX = 'office-boss-v1-', LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', SILENCE = 12_000;
+// STUN підказує браузеру його зовнішню адресу. Обхідних серверів (TURN) немає: вбудовані в PeerJS уже не існують, а безкоштовні вимагають реєстрації.
+const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
 export const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 export const tidy = (t) => String(t ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => LETTERS[b % 32]).join('');
@@ -7,6 +9,7 @@ let lib = null;
 /** Бібліотека вантажиться лише тоді, коли гравець натиснув «Грати з другом». */
 const load = () => (lib ??= new Promise((ok, no) => { const s = document.createElement('script'); s.src = new URL('./vendor/peerjs/peerjs.min.js', import.meta.url); s.onload = () => ok(window.Peer); s.onerror = () => { lib = null; no(new Error('lib')); }; document.head.append(s); }));
 const WORDS = { 'peer-unavailable': 'Кімнати з таким кодом немає. Перевір код і чи відкрита гра в друга.', network: 'Немає зв’язку із сервером кімнат. Перевір інтернет.', 'server-error': 'Сервер кімнат не відповідає. Спробуй за хвилину.', 'socket-error': 'Немає зв’язку із сервером кімнат. Перевір інтернет.', 'browser-incompatible': 'Цей браузер не вміє з’єднуватися напряму. Спробуй свіжий Chrome, Edge або Firefox.' };
+WORDS.slow = 'Кімната є, але ваші мережі не пускають одна одну напряму. Вимкніть VPN або роздайте одному з вас інтернет із телефону.';
 const explain = (e) => WORDS[e?.type] ?? 'Не вдалося з’єднатися. Спробуй ще раз.';
 
 /** onOpen(): друг на зв'язку; onData(msg); onLost(): зв'язок зник; onTrouble(text): кімнату не створено або не знайдено. */
@@ -22,7 +25,7 @@ export function createNet({ onOpen, onData, onLost, onTrouble }) {
     l.on('close', () => { if (link === l) drop(); }); l.on('error', () => { if (link === l) drop(); });
   }
   async function open(id) {
-    const Peer = await load(); peer?.destroy(); const mine = peer = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
+    const Peer = await load(); peer?.destroy(); const mine = peer = id ? new Peer(id, { debug: 0, config: ICE }) : new Peer({ debug: 0, config: ICE });
     await new Promise((ok, no) => { mine.once('open', ok); mine.once('error', no); setTimeout(() => no({ type: 'network' }), 15_000); });
     // Гра триває без сервера кімнат; він потрібен лише тому, хто ще заходить.
     mine.on('disconnected', () => { if (!mine.destroyed) setTimeout(() => { if (!mine.destroyed && mine.disconnected) mine.reconnect(); }, 3000); }); return mine;
