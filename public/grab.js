@@ -1,6 +1,7 @@
 // Захват двома руками: розкидані предмети з простою фізикою та роботи-регдоли.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { weld } from './geometry.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -30,7 +31,7 @@ class Model {
     for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('surf', new THREE.BufferAttribute(surf, 2)); this.list.push(geo); return this;
   }
-  build() { const g = mergeGeometries(this.list); this.list.forEach((x) => x.dispose()); return g; }
+  build() { const g = weld(mergeGeometries(this.list)); this.list.forEach((x) => x.dispose()); return g; }
 }
 const ball = (r, u = 24, v = 16) => new THREE.SphereGeometry(r, u, v);
 const cyl = (a, b, h, seg = 28) => new THREE.CylinderGeometry(a, b, h, seg);

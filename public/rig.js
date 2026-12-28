@@ -409,12 +409,31 @@ function limbIK(joints, quats, a, b, c, target, pole, boneA, boneB, side) {
   frame(quats[boneA], ikY.subVectors(A, joints[b]).normalize(), ikX); frame(quats[boneB], ikY.subVectors(joints[b], joints[c]).normalize(), ikX);
 }
 
+import { coarse } from './geometry.js';
 import { FACE_HOLE, createWounds } from './wounds.js';
 
+/** Шар, якого не бачить жодна камера, але бачить промінь. */
+export const SPARE = 9;
 export function createRig({ shell = '#eceae3', accent, accessory = null, main = false, height = 1.25, suit = null, lady = false } = {}) {
   accent ??= main ? '#f2b632' : '#5f8f86';
   const root = new THREE.Group(), inner = new THREE.Group(), H = height, seed = Math.random() * 100;
   const built = buildBones({ shell, accent, accessory, suit, lady }), bones = built.map((g) => { const m = new THREE.Mesh(g, skin); m.castShadow = m.receiveShadow = true; inner.add(m); return m; });
+  // Один виклик малювання замість чотирнадцяти: злита копія ходить за тими самими деталями. Самі деталі лишаються для влучань і дір від куль.
+  // detail(0) повна форма, 1 і 2 грубіші для далеких, null = окремі деталі (так завжди в ?test і в пораненого).
+  const CELLS = [0, .011, .026], shapes = []; let one = null, detailNow = null;
+  function shape(k) {
+    return shapes[k] ??= mergeGeometries(bones.map((b, i) => {
+      const g = k ? coarse(b.geometry, CELLS[k]) : b.geometry.clone(), n = g.attributes.position.count, at = new Uint8Array(n * 4), w = new Uint8Array(n * 4); for (let v = 0; v < n; v++) { at[v * 4] = i; w[v * 4] = 255; }
+      return g.setAttribute('skinIndex', new THREE.BufferAttribute(at, 4)).setAttribute('skinWeight', new THREE.BufferAttribute(w, 4, true));
+    }));
+  }
+  function detail(k) {
+    if (bones.some((b) => b.material !== skin)) k = null; if (k === detailNow) return;
+    if ((k === null) !== (detailNow === null)) for (const b of bones) b.layers.set(k === null ? 0 : SPARE);
+    detailNow = k; if (k === null) { one.visible = false; return; }
+    if (!one) { one = new THREE.SkinnedMesh(shape(k), skin); one.castShadow = one.receiveShadow = true; one.raycast = () => {}; one.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .6 * H, 0), 1.5 * H); one.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4()); root.add(one); }
+    one.geometry = shape(k); one.visible = true;
+  }
   // Пози й регдол рахуються в одиницях моделі, зріст додає лише масштаб inner.
   inner.scale.setScalar(H); root.add(inner);
   const face = new THREE.Mesh(EYES, faceMaterial()); face.material.uniforms.lady.value = lady ? 1 : 0; face.renderOrder = 1; bones[1].add(face);
@@ -869,6 +888,7 @@ export function createRig({ shell = '#eceae3', accent, accessory = null, main = 
 
   write(cur, 'stand', 0, false, 0); solve(cur, joints, quats); place(joints, quats);
   return {
+    detail,
     root, hit, update,
     setPose(name, { seatY = 0, busy = true, at = null, gesture: g = null } = {}) { if (g) gesture = g; if (at) target.copy(at); want = { name, seatY: (seatY ?? 0) / H, busy }; },
     setBadge: badge.set,

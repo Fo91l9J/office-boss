@@ -22,6 +22,7 @@ import { GUNS, createBallistics } from './gun.js';
 import { createTracer, substance } from './trace.js';
 import { createBooks } from './books.js';
 import { createView } from './render.js';
+import { createStats } from './stats.js';
 import { LOOKS } from './accessories.js';
 import { createSound } from './sound.js';
 import { createGrab } from './grab.js';
@@ -316,7 +317,13 @@ function shove(dt) {
 
 addEventListener('resize', () => view.resize());
 let last = performance.now();
-view.renderer.setAnimationLoop((now) => { if (!document.hidden || !coop?.on) step(now); });
+const crowded = !query.has('test'); // ?test лишає повні моделі для вивозу
+// Усі лампи й речі вже в сцені. Раніше не можна: нова лампа змінює кожен шейдер, і гра збирала б їх удруге на ходу.
+for (const r of rigs) if (crowded) r.detail(0);
+view.warm([body.root]);
+const stats = createStats(view, () => (coop?.on ? `друг: ${coop.net.relayed ? 'через запасний сервер' : 'напряму'}` : ''));
+if (stats.software) say('Браузер малює без відеокарти, тому гра гальмує. Увімкни «апаратне прискорення» в його налаштуваннях і перезапусти.');
+view.renderer.setAnimationLoop((now) => { if (document.hidden && coop?.on) return; const t = performance.now(); step(now); stats.frame(performance.now() - t); });
 // У прихованій вкладці браузер зупиняє кадри, а друг чекає: тоді гру без малювання веде таймер з окремого потоку.
 const ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' }))); ticker.onmessage = () => { if (document.hidden && coop?.on) step(performance.now(), false); };
 function step(now, draw = true) {
@@ -348,6 +355,8 @@ function step(now, draw = true) {
   dot.hidden = !locked() || library.busy;
   body.update(dt, time, { x: player.x, z: player.y, yaw, pitch, speed });
   if (menu?.open) { camera.position.set(CAM.x, CAM.y, CAM.z); camera.lookAt(CAM.tx, CAM.ty, CAM.tz); camera.updateMatrixWorld(); }
+  // Далекі роботи простіші; приціл наближає, тож ділимо на збільшення.
+  if (draw && crowded) { const k = view.lazy ? .62 : 1, near = 5 * k, far = 10 * k; for (const r of rigs) { if (!r.root.visible) continue; const d = r.root.position.distanceTo(camera.position) / camera.zoom; r.detail(d > far ? 2 : d > near ? 1 : 0); } }
   if (draw) view.render(dt);
 }
 

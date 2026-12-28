@@ -2,6 +2,7 @@
 // Простір кисті: ствол уздовж −y, верх уздовж −z, тому точка (x, f, u) лягає в (x, −f, −u).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { weld } from './geometry.js';
 import { canvasTexture, FONT } from './kit.js';
 
 const PI = Math.PI, TURN = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0));
@@ -57,7 +58,7 @@ function part() {
     /** Штифт або заклепка поперек зброї. */
     pin(mat, f, u, r, w, x = 0) { const g = new THREE.CylinderGeometry(r, r, w, 18); g.rotateZ(PI / 2); g.translate(x, -f, -u); push(mat, g); const e = new THREE.CylinderGeometry(r * .72, r, .0006, 18); e.rotateZ(-PI / 2); e.translate(x + w / 2 + .0003, -f, -u); push(mat, e); const l = e.clone(); l.applyMatrix4(new THREE.Matrix4().makeRotationZ(PI)); l.translate(2 * x, -2 * f, 0); push(mat, l); return api; },
     stick(mat, geo, x, f, u, rx = 0, ry = 0, rz = 0) { geo.rotateX(rx); geo.rotateY(ry); geo.rotateZ(rz); geo.translate(x, -f, -u); push(mat, geo); return api; },
-    done(parent) { const o = new THREE.Group(); for (const [mat, list] of heap) { const m = new THREE.Mesh(mergeGeometries(list), M[mat]); m.castShadow = true; m.receiveShadow = true; o.add(m); } parent.add(o); return o; },
+    done(parent) { const o = new THREE.Group(); for (const [mat, list] of heap) { const m = new THREE.Mesh(weld(mergeGeometries(list)), M[mat]); m.castShadow = true; m.receiveShadow = true; o.add(m); } parent.add(o); return o; },
   };
   return api;
 }

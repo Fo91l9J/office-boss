@@ -24,7 +24,7 @@ const steel = new THREE.MeshStandardMaterial({ color: '#9aa1a3', roughness: .34,
 const WIRES = ['#d8432f', '#f2b632', '#3f8ff0', '#3fbf6b', '#e9e4d8'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: .45 })), copper = new THREE.MeshStandardMaterial({ color: '#d98a4e', roughness: .25, metalness: .9, emissive: '#ff8a3a', emissiveIntensity: 0 });
 
 export function createWounds({ bones, skin, face }) {
-  const data = [], list = [], ray = new THREE.Raycaster(), q = new THREE.Quaternion(), a = V(), b = V(); ray.layers.enable(1);
+  const data = [], list = [], ray = new THREE.Raycaster(), q = new THREE.Quaternion(), a = V(), b = V(); ray.layers.enable(1); ray.layers.enable(9); /* SPARE із rig.js */
 
   /** Рваний край: пелюстки металу, відігнуті назовні вздовж out. */
   function rim(group, at, out, r) {

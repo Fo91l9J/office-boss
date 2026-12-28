@@ -161,6 +161,7 @@ const FLOOR_SHADER = {
 export function createView(scene, camera) {
   // Згладжування робить MSAA у HDR-цілі, тому екранному буферу глибина й antialias не потрібні.
   const renderer = new THREE.WebGLRenderer({ antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+  renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug'); // запит журналу змушує чекати відеокарту
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   // Тіні рахує лише перший прохід кадру, решта бере готові.
@@ -284,6 +285,13 @@ export function createView(scene, camera) {
     renderer.setRenderTarget(null);
   }
 
+  /** Готує всі шейдери до початку гри: інакше перший удар чи постріл завмирав би на їх збірці. */
+  async function warm(kits = []) {
+    const was = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); const done = renderer.compileAsync(scene, camera); renderer.setRenderTarget(was); await done;
+    // Речі, сховані до першого вибору, малюємо раз повз екран: їхні сітки й текстури вже будуть у відеокарті.
+    const hidden = []; for (const k of kits) k.traverse((o) => { if (!o.visible && !o.isLight) { o.visible = true; hidden.push(o); } });
+    const fresh = renderer.shadowMap.needsUpdate; renderer.shadowMap.needsUpdate = false; renderer.setRenderTarget(composer.renderTarget1); renderer.render(scene, camera); renderer.setRenderTarget(was); renderer.shadowMap.needsUpdate = fresh; for (const o of hidden) o.visible = false;
+  }
   let rendered = 0;
   function render(dt) {
     rendered++;
@@ -374,5 +382,5 @@ export function createView(scene, camera) {
   if (forced === undefined) requestAnimationFrame(measure);
 
   resize();
-  return { canvas: renderer.domElement, renderer, render, resize, setTime, setPower, setDrunk, captureEnvironment, get quality() { return STEPS[step].name; } };
+  return { canvas: renderer.domElement, renderer, render, resize, warm, get lazy() { return !!STEPS[step].lazy; }, get ratio() { return STEPS[step].ratio; }, setTime, setPower, setDrunk, captureEnvironment, get quality() { return STEPS[step].name; } };
 }

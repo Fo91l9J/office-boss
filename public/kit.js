@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { punch } from './holes.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { weld } from './geometry.js';
 
 export const PALETTE = { concrete: '#b9bcbb', plaster: '#dedfda', graphite: '#23272b', walnut: '#7a5439', moss: '#4f6352', steel: '#9aa1a5', brass: '#b8924a', leaf: '#3c6a45', pot: '#d5d3cc', yellow: '#f2b632', carpet: '#59635f', ink: '#12181b' };
 export const FONT = '"Avenir Next", system-ui, sans-serif';
@@ -98,7 +99,7 @@ export class Batch {
       const g = geo.index ? geo.toNonIndexed() : geo.clone();
       for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
       g.applyMatrix4(frame.clone().multiply(local)); g.computeBoundingBox();
-      worldUV(g); g.userData.place = place;
+      worldUV(g); weld(g); g.userData.place = place;
       if (!this.#parts.has(mat)) this.#parts.set(mat, []);
       this.#parts.get(mat).push(g);
     };
